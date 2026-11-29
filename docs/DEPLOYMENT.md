@@ -60,7 +60,7 @@ Open the Vercel URL; the first request after a quiet spell takes about a minute 
 - `vercel.json` rewrites `/api/*` to the Render service with the prefix stripped, so the browser only talks
   to one origin and no CORS setup is needed. If you would rather call Render directly, build the web app with
   `VITE_API_URL=https://headnote-api.onrender.com` and set `CORS_ORIGINS=https://<your-app>.vercel.app` on
-  Render. Use this route if long chat answers hit Vercel's proxy timeout.
+  Render (the session header is allowed in CORS; no cookies are used). Use this route if long chat answers hit Vercel's proxy timeout.
 - Render's free disk is wiped whenever the service sleeps, so the Chroma index is rebuilt in memory at
   every start from the sample documents in `apps/api/app/demo_docs` (`SEED_DEMO_DOCUMENTS=true`).
   Documents added through the UI vanish from search after a restart, although their rows stay in Neon;
@@ -77,5 +77,13 @@ Open the Vercel URL; the first request after a quiet spell takes about a minute 
 - `GET /health` on the API returns `{"status":"ok"}`; use it for the load balancer check.
 - Use a database that outlives the container (`DATABASE_URL`, PostgreSQL for more than one task) and a
   persistent `CHROMA_PATH`.
-- The API has no authentication or rate limiting yet. Put it behind a private network, an auth proxy or
-  an allowlist before exposing it publicly.
+- There is no sign-in. Each browser makes up a random token, keeps it in localStorage and sends it in the
+  `X-Headnote-Session` header; the API stores a SHA-256 of it on conversations and uploads and only
+  returns a visitor their own (404 otherwise). Conversation ids are random UUIDs. The seeded sample
+  library is shared; documents a visitor adds are searched only for that visitor. Requests without a
+  valid token get 401. Clearing site data starts a new, empty session.
+- Upgrading from a version before sessions adds the `owner`, `public_id` and `shared` columns at startup
+  (no migration tool needed). Conversations and uploads made before that have no owner and are no longer
+  reachable through the API; the rows stay in the database until you delete them.
+- There is no rate limiting yet, and a session token is not an account. Put the API behind a private
+  network, an auth proxy or an allowlist for anything beyond a public demo.
