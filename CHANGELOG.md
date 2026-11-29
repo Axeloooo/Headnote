@@ -1,3 +1,11 @@
+## [1.0.1](https://github.com/Axeloooo/Headnote/compare/v1.0.0...v1.0.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **deps:** raise vulnerable dependency floors ([2aae03c](https://github.com/Axeloooo/Headnote/commit/2aae03c35b9f665646d408cd90a18a8c7c1caf78))
+* isolate demo visitors with anonymous sessions ([9c7b151](https://github.com/Axeloooo/Headnote/commit/9c7b151a12aba6d045cebbbbc10f7ee756299551))
+
 # 1.0.0 (2026-10-10)
 
 
