@@ -8,6 +8,7 @@ import type {
   Turn,
   Workspace,
 } from "./types";
+import { SESSION_HEADER, sessionToken } from "./session";
 
 /**
  * Where the API lives. The default `/api` is same-origin: the Vite dev server, the nginx image and
@@ -18,7 +19,7 @@ import type {
 export const API_BASE = (import.meta.env.VITE_API_URL || "/api").replace(/\/+$/, "");
 
 interface ChatResponse {
-  conversation_id: number;
+  conversation_id: string;
   reply: string;
   sources: { id: string; label: string; document: string; excerpt: string }[];
   elapsed_ms: number;
@@ -52,8 +53,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`${API_BASE}${path}`, {
-      headers: { "content-type": "application/json" },
       ...init,
+      headers: { "content-type": "application/json", [SESSION_HEADER]: sessionToken() },
     });
   } catch {
     throw new ApiError("The API could not be reached.", 0);
@@ -81,11 +82,11 @@ function toAnswer(data: ChatResponse): Answer {
     sources,
     conflicts: 0,
     elapsedMs: data.elapsed_ms,
-    conversationId: String(data.conversation_id),
+    conversationId: data.conversation_id,
   };
 }
 
-function toWorkspace(rows: DocumentRow[], recent: { id: number; title: string }[]): Workspace {
+function toWorkspace(rows: DocumentRow[], recent: { id: string; title: string }[]): Workspace {
   const counts = new Map<string, number>();
   for (const row of rows) counts.set(row.collection, (counts.get(row.collection) ?? 0) + 1);
   const collections: Collection[] = [...counts].map(([name, count]) => ({
@@ -103,7 +104,7 @@ function toWorkspace(rows: DocumentRow[], recent: { id: number; title: string }[
       addedAt: row.created_at.slice(0, 10),
       chunks: row.chunks,
     })),
-    recent: recent.map((chat) => ({ id: String(chat.id), title: chat.title })),
+    recent: recent.map((chat) => ({ id: chat.id, title: chat.title })),
   };
 }
 
@@ -112,7 +113,7 @@ export function createHttpClient(): HeadnoteClient {
     async getWorkspace() {
       const [rows, recent] = await Promise.all([
         request<DocumentRow[]>("/documents"),
-        request<{ id: number; title: string }[]>("/conversations"),
+        request<{ id: string; title: string }[]>("/conversations"),
       ]);
       return toWorkspace(rows, recent);
     },
@@ -121,7 +122,7 @@ export function createHttpClient(): HeadnoteClient {
         method: "POST",
         body: JSON.stringify({
           message: question,
-          conversation_id: conversationId ? Number(conversationId) : null,
+          conversation_id: conversationId ?? null,
         }),
       });
       return toAnswer(data);
@@ -133,7 +134,9 @@ export function createHttpClient(): HeadnoteClient {
       });
     },
     async getConversation(conversationId) {
-      const rows = await request<MessageRow[]>(`/conversations/${conversationId}/messages`);
+      const rows = await request<MessageRow[]>(
+        `/conversations/${encodeURIComponent(conversationId)}/messages`,
+      );
       const turns: Turn[] = [];
       for (let i = 0; i < rows.length; i += 1) {
         const row = rows[i];

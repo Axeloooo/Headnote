@@ -13,13 +13,14 @@ SEED_COLLECTION = "Headnote guide"
 def seed_library(
     session_factory: sessionmaker[Session], retriever: Retriever, directory: Path = SEED_DIR
 ) -> int:
-    """Index the Markdown files in `directory` when the retriever is empty; returns how many.
+    """Index the Markdown files in `directory` when no shared chunks exist; returns how many.
 
     The Chroma index lives in memory on hosts with an ephemeral disk, so it is empty after every
     restart while the database (which outlives the container) still lists earlier documents. A
-    document row with the same title is reused, so restarts do not pile up duplicates.
+    document row with the same title is reused, so restarts do not pile up duplicates. Seeded
+    documents are shared: every visitor sees and searches them.
     """
-    if retriever.count() > 0:
+    if retriever.count_shared() > 0:
         return 0
     seeded = 0
     with session_factory() as db:
@@ -30,17 +31,24 @@ def seed_library(
             chunks = chunk_text(text)
             row = db.scalar(
                 select(Document).where(
-                    Document.title == title, Document.collection == SEED_COLLECTION
+                    Document.title == title,
+                    Document.collection == SEED_COLLECTION,
+                    Document.owner.is_(None),  # never adopt a visitor's upload
                 )
             )
             if row is None:
                 row = Document(
-                    title=title, collection=SEED_COLLECTION, kind="note", chunks=len(chunks)
+                    title=title,
+                    collection=SEED_COLLECTION,
+                    kind="note",
+                    chunks=len(chunks),
+                    shared=True,
                 )
                 db.add(row)
                 db.flush()
             else:
                 row.chunks = len(chunks)
+                row.shared = True
             retriever.add_chunks(row.id, chunks)
             seeded += 1
         db.commit()
