@@ -15,6 +15,8 @@ class AgentState(TypedDict):
     messages: Annotated[list[AnyMessage], add_messages]
     context: list[str]
     hits: list[Hit]
+    # Owner hash of the visitor asking; retrieval sees the shared library plus their uploads.
+    owner: str | None
 
 
 def build_agent(llm: BaseChatModel, retriever: Retriever) -> CompiledStateGraph[Any, Any, Any, Any]:
@@ -22,7 +24,7 @@ def build_agent(llm: BaseChatModel, retriever: Retriever) -> CompiledStateGraph[
 
     def retrieve(state: AgentState) -> dict[str, Any]:
         query = str(state["messages"][-1].content)
-        hits = retriever.search_hits(query)
+        hits = retriever.search_hits(query, owner=state.get("owner"))
         return {"context": [hit.text for hit in hits], "hits": hits}
 
     def respond(state: AgentState) -> dict[str, Any]:

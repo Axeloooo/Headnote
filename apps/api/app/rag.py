@@ -1,13 +1,17 @@
 import uuid
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import chromadb
-from chromadb.api.types import EmbeddingFunction
+from chromadb.api.types import EmbeddingFunction, Where
 
 from app.config import Settings
 
 CHUNK_CHARS = 800
+
+# Chroma metadata `owner` of chunks every visitor may retrieve (the seeded demo library). Other
+# chunks carry the uploader's owner hash (64 hex characters), so the two never collide.
+SHARED = "shared"
 
 
 def build_embedding_function(settings: Settings) -> EmbeddingFunction[Any] | None:
@@ -70,28 +74,41 @@ class Retriever:
     def count(self) -> int:
         return int(self._collection.count())
 
+    def count_shared(self) -> int:
+        """How many chunks every visitor can retrieve; 0 means the demo library needs seeding."""
+        return len(self._collection.get(where={"owner": SHARED}, include=[])["ids"])
+
     def add_documents(self, texts: list[str]) -> int:
+        """Add shared texts without a document row (operator use and tests)."""
         ids = [str(uuid.uuid4()) for _ in texts]
-        self._collection.add(documents=texts, ids=ids)
+        self._collection.add(documents=texts, ids=ids, metadatas=[{"owner": SHARED} for _ in texts])
         return len(texts)
 
-    def add_chunks(self, document_id: int, chunks: list[str]) -> None:
+    def add_chunks(self, document_id: int, chunks: list[str], owner: str = SHARED) -> None:
         if not chunks:
             return
         self._collection.add(
             documents=chunks,
             ids=[str(uuid.uuid4()) for _ in chunks],
-            metadatas=[{"document_id": document_id, "chunk": i} for i in range(len(chunks))],
+            metadatas=[
+                {"document_id": document_id, "chunk": i, "owner": owner} for i in range(len(chunks))
+            ],
         )
 
     def delete_document(self, document_id: int) -> None:
         self._collection.delete(where={"document_id": document_id})
 
-    def search_hits(self, query: str, k: int = 3) -> list[Hit]:
+    def search_hits(self, query: str, k: int = 3, owner: str | None = None) -> list[Hit]:
+        """Search the shared chunks plus, when `owner` is given, that visitor's own uploads.
+
+        Chunks without an `owner` (indexed by versions before sessions existed) never match.
+        """
         total = self._collection.count()
         if total == 0:
             return []
-        result = self._collection.query(query_texts=[query], n_results=min(k, total))
+        allowed = [SHARED, owner] if owner else [SHARED]
+        where = cast(Where, {"owner": {"$in": allowed}})
+        result = self._collection.query(query_texts=[query], n_results=min(k, total), where=where)
         documents = (result["documents"] or [[]])[0]
         metadatas = (result["metadatas"] or [[]])[0]
         hits: list[Hit] = []
@@ -107,5 +124,5 @@ class Retriever:
             )
         return hits
 
-    def search(self, query: str, k: int = 3) -> list[str]:
-        return [hit.text for hit in self.search_hits(query, k)]
+    def search(self, query: str, k: int = 3, owner: str | None = None) -> list[str]:
+        return [hit.text for hit in self.search_hits(query, k, owner)]

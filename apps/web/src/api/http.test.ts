@@ -9,7 +9,7 @@ describe("http client", () => {
   it("turns /chat into prose followed by source pills", async () => {
     const fetchMock = vi.fn(() =>
       json({
-        conversation_id: 4,
+        conversation_id: "3f2c9a4e-8b1d-4c6e-9f0a-1b2c3d4e5f60",
         reply: "Sixty days.",
         sources: [
           { id: "s1", label: "Contract, part 1", document: "Contract", excerpt: "60 days" },
@@ -18,19 +18,25 @@ describe("http client", () => {
       }),
     );
     vi.stubGlobal("fetch", fetchMock);
-    const answer = await createHttpClient().ask("Notice period?", "4");
+    const answer = await createHttpClient().ask(
+      "Notice period?",
+      "3f2c9a4e-8b1d-4c6e-9f0a-1b2c3d4e5f60",
+    );
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/chat",
       expect.objectContaining({
         method: "POST",
-        body: JSON.stringify({ message: "Notice period?", conversation_id: 4 }),
+        body: JSON.stringify({
+          message: "Notice period?",
+          conversation_id: "3f2c9a4e-8b1d-4c6e-9f0a-1b2c3d4e5f60",
+        }),
       }),
     );
     expect(answer.segments).toEqual([
       { type: "text", text: "Sixty days." },
       { type: "source", sourceId: "s1" },
     ]);
-    expect(answer.conversationId).toBe("4");
+    expect(answer.conversationId).toBe("3f2c9a4e-8b1d-4c6e-9f0a-1b2c3d4e5f60");
     expect(answer.elapsedMs).toBe(1200);
   });
 
@@ -57,13 +63,21 @@ describe("http client", () => {
                 created_at: "2026-10-01T10:00:00Z",
               },
             ])
-          : json([{ id: 7, title: "first chat", created_at: "2026-10-01T10:00:00Z" }]),
+          : json([
+              {
+                id: "3f2c9a4e-8b1d-4c6e-9f0a-1b2c3d4e5f60",
+                title: "first chat",
+                created_at: "2026-10-01T10:00:00Z",
+              },
+            ]),
       ),
     );
     const workspace = await createHttpClient().getWorkspace();
     expect(workspace.collections).toEqual([{ id: "Legal", name: "Legal", count: 2 }]);
     expect(workspace.documents[0]).toMatchObject({ id: "2", addedAt: "2026-10-02", chunks: 3 });
-    expect(workspace.recent).toEqual([{ id: "7", title: "first chat" }]);
+    expect(workspace.recent).toEqual([
+      { id: "3f2c9a4e-8b1d-4c6e-9f0a-1b2c3d4e5f60", title: "first chat" },
+    ]);
   });
 
   it("pairs saved messages into turns", async () => {
@@ -95,6 +109,38 @@ describe("http client", () => {
       vi.fn(() => Promise.reject(new TypeError("offline"))),
     );
     await expect(createHttpClient().getWorkspace()).rejects.toThrow("could not be reached");
+  });
+});
+
+describe("anonymous session", () => {
+  beforeEach(() => window.localStorage.clear());
+
+  const sentSession = (fetchMock: ReturnType<typeof vi.fn>, call: number) =>
+    (fetchMock.mock.calls[call][1] as RequestInit & { headers: Record<string, string> }).headers[
+      "X-Headnote-Session"
+    ];
+
+  it("sends the same random token with every request from this browser", async () => {
+    const fetchMock = vi.fn(() => json([]));
+    vi.stubGlobal("fetch", fetchMock);
+    const http = createHttpClient();
+    await http.getWorkspace();
+    await http.getConversation("abc");
+    const token = sentSession(fetchMock, 0);
+    expect(token).toMatch(/^[0-9a-f]{64}$/);
+    expect(sentSession(fetchMock, 1)).toBe(token);
+    expect(sentSession(fetchMock, 2)).toBe(token);
+    expect(window.localStorage.getItem("headnote.session")).toBe(token);
+  });
+
+  it("starts a new session when none is saved", async () => {
+    const fetchMock = vi.fn(() => json([]));
+    vi.stubGlobal("fetch", fetchMock);
+    await createHttpClient().getConversation("abc");
+    const first = sentSession(fetchMock, 0);
+    window.localStorage.clear();
+    await createHttpClient().getConversation("abc");
+    expect(sentSession(fetchMock, 1)).not.toBe(first);
   });
 });
 

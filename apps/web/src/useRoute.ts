@@ -11,7 +11,8 @@ export interface Route {
 function read(): Route {
   const [name, id] = window.location.hash.replace(/^#\//, "").split("/");
   if (name === "library") return { name: "library" };
-  return { name: "chat", conversationId: /^\d+$/.test(id ?? "") ? id : undefined };
+  // Conversation ids are random UUIDs from the API.
+  return { name: "chat", conversationId: /^[A-Za-z0-9-]{1,64}$/.test(id ?? "") ? id : undefined };
 }
 
 /** Hash routing keeps the app free of a router dependency and works on any static host. */

@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field, model_validator
 
 
 class ChatRequest(BaseModel):
-    conversation_id: int | None = None
+    conversation_id: str | None = Field(default=None, max_length=64)
     message: str = Field(min_length=1, max_length=4000)
 
 
@@ -17,14 +17,14 @@ class SourceOut(BaseModel):
 
 
 class ChatResponse(BaseModel):
-    conversation_id: int
+    conversation_id: str
     reply: str
     sources: list[SourceOut] = []
     elapsed_ms: int = 0
 
 
 class ConversationOut(BaseModel):
-    id: int
+    id: str
     title: str
     created_at: datetime
 
